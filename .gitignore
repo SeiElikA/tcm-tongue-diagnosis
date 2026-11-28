@@ -1,0 +1,11 @@
+node_modules
+dist
+*.local
+*.tsbuildinfo
+.DS_Store
+.vercel
+.env*
+!.env.example
+
+# 本機工具設定
+.claude/
