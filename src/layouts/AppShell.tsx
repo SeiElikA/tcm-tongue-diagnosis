@@ -4,12 +4,10 @@ import { Link, Navigate, Outlet, useLocation, useNavigate, type Location } from 
 import type { IconName } from '../assets/icons'
 import { Icon } from '../components/Icon'
 import { LocalNote, NavIconButton, Spinner } from '../components/ui'
-import { useDayQueue } from '../db/hooks'
-import { useToday } from '../hooks/common'
 import { useAccount, useAuth } from '../lib/auth'
 import { cn } from '../lib/cn'
 
-export type Section = 'today' | 'patients' | 'records' | 'settings'
+export type Section = 'patients' | 'records' | 'settings'
 
 interface NavItem {
   section: Section
@@ -20,14 +18,12 @@ interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { section: 'today', to: '/today', label: '今日掛號', icon: 'calendar20', activeIcon: 'calendar20Blue' },
   { section: 'patients', to: '/patients', label: '患者病歷', icon: 'user20', activeIcon: 'user20Blue' },
   { section: 'records', to: '/records', label: '舌相紀錄', icon: 'gallery20', activeIcon: 'gallery20Blue' },
   { section: 'settings', to: '/settings', label: '設定', icon: 'settings20', activeIcon: 'settings20Blue' },
 ]
 
 export const SECTION_LABEL: Record<Section, string> = {
-  today: '今日掛號',
   patients: '患者病歷',
   records: '舌相紀錄',
   settings: '設定',
@@ -36,7 +32,6 @@ export const SECTION_LABEL: Record<Section, string> = {
 /** 看診紀錄頁從哪個功能進來，就讓那個功能保持選取（navigate 時帶 state.section） */
 export function sectionOf(location: Location): Section {
   const p = location.pathname
-  if (p.startsWith('/today')) return 'today'
   if (p.startsWith('/patients')) return 'patients'
   if (p.startsWith('/settings')) return 'settings'
   const fromState = (location.state as { section?: Section } | null)?.section
@@ -80,11 +75,7 @@ export function AppShell() {
 }
 
 function ShellFrame() {
-  const account = useAccount()
-  const today = useToday()
   const location = useLocation()
-  const queue = useDayQueue(account.id, today)
-  const waiting = queue?.filter((r) => r.visit.status === 'waiting').length ?? 0
   const section = sectionOf(location)
   const [drawerOpen, setDrawerOpen] = useState(false)
 
@@ -96,12 +87,12 @@ function ShellFrame() {
   return (
     <ShellContext.Provider value={ctx}>
       <div className="flex h-dvh flex-col bg-screen pt-[env(safe-area-inset-top)] md:flex-row md:bg-canvas">
-        <Sidebar section={section} waiting={waiting} />
+        <Sidebar section={section} />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Outlet />
         </main>
       </div>
-      <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} section={section} waiting={waiting} />
+      <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} section={section} />
     </ShellContext.Provider>
   )
 }
@@ -117,7 +108,7 @@ function useLogout() {
 
 /* ───────────── 平板：常駐側邊欄（直式縮成圖示列） ───────────── */
 
-function Sidebar({ section, waiting }: { section: Section; waiting: number }) {
+function Sidebar({ section }: { section: Section }) {
   const account = useAccount()
   const logout = useLogout()
   return (
@@ -150,11 +141,6 @@ function Sidebar({ section, waiting }: { section: Section; waiting: number }) {
             <span className={cn('hidden flex-1 type-heading xl:block', active ? 'text-primary-strong' : 'text-ink')}>
               {item.label}
             </span>
-            {item.section === 'today' && waiting > 0 && (
-              <span className="absolute right-0.5 top-0.5 rounded-[10px] bg-primary px-1.5 py-px type-micro text-on-primary xl:static xl:px-2 xl:py-0.5">
-                {waiting}
-              </span>
-            )}
           </Link>
         )
       })}
@@ -186,17 +172,7 @@ function Sidebar({ section, waiting }: { section: Section; waiting: number }) {
 
 /* ───────────── 手機：側邊抽屜 ───────────── */
 
-function Drawer({
-  open,
-  onClose,
-  section,
-  waiting,
-}: {
-  open: boolean
-  onClose: () => void
-  section: Section
-  waiting: number
-}) {
+function Drawer({ open, onClose, section }: { open: boolean; onClose: () => void; section: Section }) {
   const account = useAccount()
   const logout = useLogout()
 
@@ -252,9 +228,6 @@ function Drawer({
               <span className={cn('flex-1 text-left type-heading', active ? 'text-primary-strong' : 'text-ink')}>
                 {item.label}
               </span>
-              {item.section === 'today' && waiting > 0 && (
-                <span className="rounded-xl bg-primary px-2.5 py-1 type-micro text-on-primary">{waiting}</span>
-              )}
             </Link>
           )
         })}

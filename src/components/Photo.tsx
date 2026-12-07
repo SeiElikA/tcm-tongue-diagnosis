@@ -41,6 +41,7 @@ export function PhotoSideNav({
   onClick,
   className,
   large,
+  label,
 }: {
   direction: 'prev' | 'next'
   disabled?: boolean
@@ -48,11 +49,14 @@ export function PhotoSideNav({
   className?: string
   /** 平板版 40×72 */
   large?: boolean
+  /** 預設「前一張／下一張」 */
+  label?: string
 }) {
+  const text = label ?? (direction === 'prev' ? '前一張' : '下一張')
   return (
     <button
       type="button"
-      aria-label={direction === 'prev' ? '前一張' : '下一張'}
+      aria-label={text}
       disabled={disabled}
       onClick={(e) => {
         e.preventDefault()
@@ -66,7 +70,7 @@ export function PhotoSideNav({
       )}
     >
       <Icon name={direction === 'prev' ? 'chevronLeft24' : 'chevronRight24'} size={20} />
-      <span className="text-[9px] leading-[1.3] text-ink">{direction === 'prev' ? '前一張' : '下一張'}</span>
+      <span className="text-[9px] leading-[1.3] text-ink">{text}</span>
     </button>
   )
 }

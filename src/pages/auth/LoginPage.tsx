@@ -5,6 +5,7 @@ import { Button, Checkbox, ErrorText, Field, TextInput } from '../../components/
 import { useToast } from '../../components/Toast'
 import { AuthError, getRememberedUsername, useAuth } from '../../lib/auth'
 import { isCryptoAvailable } from '../../lib/crypto'
+import { HOME_PATH } from '../../lib/paths'
 import { APP_VERSION, AuthScreen } from '../../layouts/AuthScreen'
 
 interface LoginState {
@@ -43,7 +44,7 @@ export function LoginPage() {
     setError(null)
     try {
       await login(username, password, remember)
-      navigate(state.from && state.from !== '/login' ? state.from : '/today', { replace: true })
+      navigate(state.from && state.from !== '/login' ? state.from : HOME_PATH, { replace: true })
     } catch (err) {
       setError(err instanceof AuthError ? err.message : '登入失敗，請再試一次')
       setBusy(false)

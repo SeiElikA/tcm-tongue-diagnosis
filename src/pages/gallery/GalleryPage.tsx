@@ -20,7 +20,7 @@ const RANGES: { value: Range; label: string }[] = [
   { value: 'all', label: '全部時間' },
 ]
 
-/** 舌相紀錄：依月份瀏覽所有舌相，可搜尋與篩選 */
+/** 舌相紀錄：依月份瀏覽每次看診的代表舌相，可搜尋與篩選 */
 export function GalleryPage() {
   const account = useAccount()
   const rows = useGallery(account.id)
@@ -83,7 +83,7 @@ export function GalleryPage() {
         <section key={month} className="flex flex-col gap-3">
           <div className={cn('flex items-center', isTablet ? 'gap-2' : 'justify-between')}>
             <h2 className={isTablet ? 'type-title text-ink' : 'type-heading text-ink'}>{formatYearMonth(`${month}-01`)}</h2>
-            <span className="type-caption text-ink-muted">{items.length} 張</span>
+            <span className="type-caption text-ink-muted">{items.length} 筆</span>
           </div>
           <div className="grid grid-cols-3 gap-x-3 gap-y-2.5 md:grid-cols-[repeat(auto-fill,minmax(120px,1fr))] md:gap-4">
             {items.map(({ visit, patient }) => (
@@ -125,7 +125,7 @@ export function GalleryPage() {
             <h1 className="type-step text-ink">舌相紀錄</h1>
             <p className="flex items-center gap-1.5">
               <Icon name="lock14Muted" />
-              <span className="type-caption text-ink-secondary">共 {total} 張 ・ 僅儲存於本機</span>
+              <span className="type-caption text-ink-secondary">共 {total} 筆看診 ・ 顯示代表舌相 ・ 僅儲存於本機</span>
             </p>
           </div>
           <SearchField value={query} onChange={setQuery} placeholder="搜尋患者姓名" className="h-10 w-[240px] max-lg:w-full max-lg:order-last" />
@@ -148,7 +148,7 @@ export function GalleryPage() {
         </div>
         {body}
         <div className="min-h-2 flex-1" />
-        <LocalNote className="justify-center pb-[env(safe-area-inset-bottom)]">共 {total} 張舌相 ・ 僅儲存於本機</LocalNote>
+        <LocalNote className="justify-center pb-[env(safe-area-inset-bottom)]">共 {total} 筆看診舌相 ・ 僅儲存於本機</LocalNote>
       </div>
     </div>
   )

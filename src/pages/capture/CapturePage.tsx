@@ -6,20 +6,22 @@ import { Icon } from '../../components/Icon'
 import { PhotoImage } from '../../components/Photo'
 import { useToast } from '../../components/Toast'
 import { Button, NavBar, NavIconButton, Spinner } from '../../components/ui'
-import { useVisitDetail, visitOrdinal } from '../../db/hooks'
-import { saveVisitPhoto } from '../../db/repo'
+import { useVisitDetail, useVisitPhotos, visitOrdinal } from '../../db/hooks'
+import { addVisitPhoto } from '../../db/repo'
 import { useIsTablet } from '../../hooks/common'
 import { cn } from '../../lib/cn'
 import { patientLabel } from '../../lib/format'
-import { processCanvas, processImageFile } from '../../lib/image'
+import { processCanvas, processImageFile, type ProcessedImage } from '../../lib/image'
+import { HOME_PATH } from '../../lib/paths'
 import { useCamera } from './useCamera'
 
 const HINT = '請將舌頭置於框線內，保持光線充足'
 
-/** 02 舌診拍攝：按下快門即進入填寫 */
+/** 02 舌診拍攝：可連續拍多張，按「完成」進入填寫 */
 export function CapturePage() {
   const { visitId } = useParams()
   const detail = useVisitDetail(visitId)
+  const photos = useVisitPhotos(visitId)
   const navigate = useNavigate()
   const location = useLocation()
   const isTablet = useIsTablet()
@@ -28,37 +30,47 @@ export function CapturePage() {
   const camera = useCamera(facing)
   const fileRef = useRef<HTMLInputElement>(null)
   const [saving, setSaving] = useState(false)
+  const [flash, setFlash] = useState(false)
 
   const back = () => {
     if (location.key !== 'default') navigate(-1)
-    else navigate('/today', { replace: true })
+    else navigate(HOME_PATH, { replace: true })
   }
 
   if (detail === undefined) return <div className="h-dvh bg-device" />
   if (detail === null) {
     return (
       <div className="flex h-dvh flex-col items-center justify-center gap-4 bg-screen p-6 text-center">
-        <p className="type-body text-ink-secondary">找不到這筆掛號</p>
-        <Button variant="outline" onClick={() => navigate('/today', { replace: true })}>
-          回到今日掛號
+        <p className="type-body text-ink-secondary">找不到這筆看診</p>
+        <Button variant="outline" onClick={() => navigate(HOME_PATH, { replace: true })}>
+          回到患者病歷
         </Button>
       </div>
     )
   }
 
   const { visit, patient, visits, records } = detail
-  const lastPhotoId = visit.photoId ?? records[0]?.photoId ?? null
+  const count = photos?.length ?? 0
+  const latestShot = photos?.[photos.length - 1]?.id ?? null
+  const lastPhotoId = latestShot ?? visit.photoId ?? records[0]?.photoId ?? null
 
-  async function save(make: () => Promise<Awaited<ReturnType<typeof processCanvas>>>) {
-    if (saving) return
+  async function save(make: Array<() => Promise<ProcessedImage>>) {
+    if (saving || make.length === 0) return
     setSaving(true)
-    try {
-      await saveVisitPhoto(visit.id, await make())
-      navigate(`/visits/${visit.id}/diagnosis`, { replace: true, state: location.state })
-    } catch {
-      toast('照片儲存失敗，請再試一次', 'error')
-      setSaving(false)
+    let failed = 0
+    for (const m of make) {
+      try {
+        await addVisitPhoto(visit.id, await m())
+      } catch {
+        failed += 1
+      }
     }
+    if (failed) toast(failed === make.length ? '照片儲存失敗，請再試一次' : `有 ${failed} 張照片儲存失敗`, 'error')
+    else {
+      setFlash(true)
+      window.setTimeout(() => setFlash(false), 180)
+    }
+    setSaving(false)
   }
 
   function shoot() {
@@ -67,12 +79,17 @@ export function CapturePage() {
       toast('相機尚未就緒', 'error')
       return
     }
-    void save(() => processCanvas(canvas))
+    void save([() => processCanvas(canvas)])
   }
 
-  function onFile(file: File | undefined) {
-    if (!file) return
-    void save(() => processImageFile(file))
+  function onFiles(files: FileList | null) {
+    if (!files?.length) return
+    void save(Array.from(files).map((file) => () => processImageFile(file)))
+  }
+
+  /** 完成拍攝：進入（或回到）診斷表單 */
+  function done() {
+    navigate(`/visits/${visit.id}/diagnosis`, { replace: true, state: location.state })
   }
 
   const fileInput = (
@@ -80,12 +97,17 @@ export function CapturePage() {
       ref={fileRef}
       type="file"
       accept="image/*"
+      multiple
       className="hidden"
       onChange={(e) => {
-        onFile(e.target.files?.[0])
+        onFiles(e.target.files)
         e.target.value = ''
       }}
     />
+  )
+
+  const countPill = count > 0 && (
+    <p className="rounded-2xl bg-orange px-3 py-1.5 type-label text-white shadow-[0_2px_10px_rgba(0,0,0,0.4)]">已拍 {count} 張</p>
   )
 
   const viewfinder = (
@@ -127,6 +149,7 @@ export function CapturePage() {
           </div>
         </div>
       )}
+      {flash && <div aria-hidden className="pointer-events-none absolute inset-0 bg-white/70" />}
       {saving && (
         <div className="absolute inset-0 flex items-center justify-center bg-device/60 text-ink">
           <Spinner className="size-7" />
@@ -137,6 +160,7 @@ export function CapturePage() {
           {HINT}
         </p>
       )}
+      {!isTablet && countPill && <div className="absolute bottom-3 left-1/2 -translate-x-1/2">{countPill}</div>}
     </div>
   )
 
@@ -152,7 +176,7 @@ export function CapturePage() {
     </button>
   )
 
-  const switchButton = camera.canSwitch && (
+  const switchButton = isTablet && camera.canSwitch && (
     <button
       type="button"
       aria-label="切換前後鏡頭"
@@ -163,6 +187,25 @@ export function CapturePage() {
     </button>
   )
 
+  /** 左下角：這次最後拍的一張（沒有就顯示上次看診的），點了從相簿選擇（可多選） */
+  const albumButton = (
+    <button
+      type="button"
+      aria-label="從相簿選擇照片（可多選）"
+      onClick={() => fileRef.current?.click()}
+      className="relative block size-12 rounded-[10px] border-2 border-ink bg-field"
+    >
+      <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-lg">
+        {lastPhotoId ? <PhotoImage photoId={lastPhotoId} className="rounded-lg" /> : <Icon name="gallery20" />}
+      </span>
+      {count > 0 && (
+        <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-orange px-1 type-micro text-white">
+          {count}
+        </span>
+      )}
+    </button>
+  )
+
   if (isTablet) {
     return (
       <div className="flex h-dvh bg-device">
@@ -170,6 +213,7 @@ export function CapturePage() {
           {viewfinder}
           <button
             type="button"
+            aria-label="返回"
             onClick={back}
             className="absolute left-6 top-[calc(44px+env(safe-area-inset-top))] flex items-center gap-1.5 rounded-[22px] bg-overlay/90 py-2.5 pl-3 pr-4"
           >
@@ -189,24 +233,19 @@ export function CapturePage() {
             </p>
           )}
         </div>
-        <div className="flex w-[168px] shrink-0 flex-col items-center justify-center gap-3.5 bg-screen py-10">
+        <div className="flex w-[168px] shrink-0 flex-col items-center justify-center gap-3.5 bg-screen px-3 py-10">
           <div className="flex flex-1 items-start">{switchButton}</div>
+          {countPill}
           {shutter(88)}
           <p className="text-center type-caption text-ink-secondary">
-            按下快門
+            可連續拍攝多張
             <br />
-            即進入填寫
+            拍好後按「完成」
           </p>
-          <div className="flex flex-1 items-end">
-            <button
-              type="button"
-              aria-label="從相簿選擇照片"
-              onClick={() => fileRef.current?.click()}
-              className="relative block size-12 overflow-hidden rounded-[10px] border-2 border-ink bg-field"
-            >
-              {lastPhotoId ? <PhotoImage photoId={lastPhotoId} className="rounded-lg" /> : <Icon name="gallery20" className="m-auto" />}
-            </button>
-          </div>
+          <Button icon="check20" onClick={done} disabled={count === 0 || saving} className="w-full px-3">
+            完成
+          </Button>
+          <div className="flex flex-1 items-end">{albumButton}</div>
         </div>
         {fileInput}
       </div>
@@ -215,24 +254,33 @@ export function CapturePage() {
 
   return (
     <div className="flex h-dvh flex-col bg-screen pt-[env(safe-area-inset-top)]">
-      <NavBar title="舌診拍攝" left={<NavIconButton icon="chevronLeft24" label="返回" onClick={back} />} />
+      <NavBar
+        title="舌診拍攝"
+        left={<NavIconButton icon="chevronLeft24" label="返回" onClick={back} />}
+        right={
+          camera.canSwitch ? (
+            <button
+              type="button"
+              aria-label="切換前後鏡頭"
+              onClick={() => setFacing((f) => (f === 'environment' ? 'user' : 'environment'))}
+              className="flex size-10 items-center justify-center rounded-[10px] text-ink active:bg-field"
+            >
+              <SwitchCamera size={22} strokeWidth={2} />
+            </button>
+          ) : undefined
+        }
+      />
       {viewfinder}
       <div className="flex items-center justify-between bg-screen px-5 pb-[calc(6px+env(safe-area-inset-bottom))] pt-[18px]">
-        <div className="flex h-20 w-[117px] items-center">
-          <button
-            type="button"
-            aria-label="從相簿選擇照片"
-            onClick={() => fileRef.current?.click()}
-            className="relative flex size-12 items-center justify-center overflow-hidden rounded-[10px] border-2 border-ink bg-field"
-          >
-            {lastPhotoId ? <PhotoImage photoId={lastPhotoId} className="rounded-lg" /> : <Icon name="gallery20" />}
-          </button>
-        </div>
+        <div className="flex h-20 w-[117px] items-center">{albumButton}</div>
         <div className="flex h-20 w-[119px] items-center justify-center">{shutter(74)}</div>
-        <div className="flex h-20 w-[117px] items-center justify-end">{switchButton}</div>
+        <div className="flex h-20 w-[117px] items-center justify-end">
+          <Button size="sm" icon="check20" onClick={done} disabled={count === 0 || saving} className="h-10 px-3.5">
+            完成
+          </Button>
+        </div>
       </div>
       {fileInput}
     </div>
   )
 }
-

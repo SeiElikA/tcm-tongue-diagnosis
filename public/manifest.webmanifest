@@ -3,7 +3,7 @@
   "short_name": "舌診系統",
   "description": "醫師看診端：舌相拍攝、診斷與藥單紀錄，資料僅儲存於本機。",
   "lang": "zh-Hant-TW",
-  "start_url": "/today",
+  "start_url": "/patients",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

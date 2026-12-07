@@ -7,8 +7,8 @@ export interface DiagnosisField {
   /** 紀錄頁的欄位名稱 */
   recordLabel: string
   placeholder: string
-  /** 「常用」快速帶入 */
-  chips?: string[]
+  /** 每個欄位下方的「常用」選項，點了帶入欄位 */
+  chips: string[]
 }
 
 export const DIAGNOSIS_FIELDS: DiagnosisField[] = [
@@ -17,6 +17,7 @@ export const DIAGNOSIS_FIELDS: DiagnosisField[] = [
     label: '看診描述',
     recordLabel: '看診症狀',
     placeholder: '主訴與症狀，例如：胃脹、噯氣、食慾不振',
+    chips: ['胃脹', '噯氣', '食慾不振', '頭暈', '失眠', '疲倦', '口乾', '便秘'],
   },
   {
     key: 'tongue',
@@ -37,6 +38,7 @@ export const DIAGNOSIS_FIELDS: DiagnosisField[] = [
     label: '處方箋',
     recordLabel: '處方箋紀錄',
     placeholder: '藥名與劑量、服法與日數',
+    chips: ['藿香正氣散', '半夏瀉心湯', '香砂六君子湯', '茯苓', '每日 3 次', '飯後溫服', '共 5 日份'],
   },
 ]
 
