@@ -24,6 +24,7 @@ export function LoginPage() {
 
   const [username, setUsername] = useState(() => state.username ?? getRememberedUsername())
   const [password, setPassword] = useState('')
+  // 保持登入：下次開啟直接進入、不用再登入（同時記住帳號）。共用裝置可取消勾選，關掉分頁就登出
   const [remember, setRemember] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -99,7 +100,7 @@ export function LoginPage() {
 
         <div className="flex w-full items-center justify-between">
           <Checkbox checked={remember} onChange={setRemember}>
-            <span className="type-caption text-ink-secondary">記住帳號</span>
+            <span className="type-caption text-ink-secondary">保持登入</span>
           </Checkbox>
           <Link to="/reset-password" className="type-caption text-primary-strong">
             忘記密碼？

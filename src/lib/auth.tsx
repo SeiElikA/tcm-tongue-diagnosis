@@ -19,6 +19,20 @@ const PENDING_RECOVERY_KEY = 'tcm.pendingRecovery'
 
 export const MIN_PASSWORD_LENGTH = 8
 
+/**
+ * 登入狀態（存的是帳號 id）：
+ * - sessionStorage：只在這個分頁有效，關掉分頁就登出。
+ * - localStorage：「保持登入」時另外存一份，下次開啟不用再登入，直到按「登出」。
+ */
+function readSession(): string | null {
+  return sessionStorage.getItem(SESSION_KEY) ?? localStorage.getItem(SESSION_KEY)
+}
+
+function clearSession(): void {
+  sessionStorage.removeItem(SESSION_KEY)
+  localStorage.removeItem(SESSION_KEY)
+}
+
 export class AuthError extends Error {}
 
 const normalizeUsername = (u: string) => u.trim().toLowerCase()
@@ -47,8 +61,10 @@ interface AuthApi {
   account: Account | null
   ready: boolean
   signup(input: { name: string; username: string; password: string }): Promise<PendingRecovery>
-  startSession(accountId: string): void
-  login(username: string, password: string, remember: boolean): Promise<Account>
+  /** keepSignedIn（預設 true）：下次開啟時自動登入 */
+  startSession(accountId: string, keepSignedIn?: boolean): void
+  /** keepSignedIn：保持登入，並記住帳號 */
+  login(username: string, password: string, keepSignedIn: boolean): Promise<Account>
   logout(): void
   resetPassword(recoveryCode: string, newPassword: string): Promise<Account>
   changePassword(currentPassword: string, newPassword: string): Promise<void>
@@ -58,7 +74,7 @@ interface AuthApi {
 const AuthContext = createContext<AuthApi | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [sessionId, setSessionId] = useState<string | null>(() => sessionStorage.getItem(SESSION_KEY))
+  const [sessionId, setSessionId] = useState<string | null>(readSession)
 
   // 查詢結果帶著 sessionId，切換帳號時不會誤用上一次（舊工作階段）的結果
   const result = useLiveQuery(
@@ -72,13 +88,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 工作階段指向已不存在的帳號（例如清除資料後）
   useEffect(() => {
     if (current && current.sessionId && current.account === null) {
-      sessionStorage.removeItem(SESSION_KEY)
+      clearSession()
       setSessionId(null)
     }
   }, [current])
 
-  const startSession = useCallback((accountId: string) => {
+  // 其他分頁登出（或清除資料）時，這個分頁也跟著登出；其他分頁以「保持登入」登入時，尚未登入的分頁一起登入
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.storageArea !== localStorage || e.key !== SESSION_KEY) return
+      if (e.newValue === null) {
+        // 只登出跟著那份登入狀態的分頁；在這個分頁另外以「不保持登入」登入的其他帳號不受影響
+        const own = sessionStorage.getItem(SESSION_KEY)
+        if (own === null || own === e.oldValue) {
+          sessionStorage.removeItem(SESSION_KEY)
+          setSessionId(null)
+        }
+      } else if (!sessionStorage.getItem(SESSION_KEY)) {
+        setSessionId(e.newValue)
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
+  const startSession = useCallback((accountId: string, keepSignedIn = true) => {
     sessionStorage.setItem(SESSION_KEY, accountId)
+    if (keepSignedIn) localStorage.setItem(SESSION_KEY, accountId)
+    else localStorage.removeItem(SESSION_KEY)
     sessionStorage.removeItem(PENDING_RECOVERY_KEY)
     setSessionId(accountId)
     void requestPersistentStorage()
@@ -116,21 +153,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const login = useCallback<AuthApi['login']>(
-    async (username, password, remember) => {
+    async (username, password, keepSignedIn) => {
       const normalized = normalizeUsername(username)
       const found = await db.accounts.where('username').equals(normalized).first()
       const ok = found ? await verifySecret(password, found.passwordSalt, found.passwordHash, found.kdfIterations) : false
       if (!found || !ok) throw new AuthError('帳號或密碼錯誤')
-      if (remember) localStorage.setItem(REMEMBER_KEY, normalized)
+      if (keepSignedIn) localStorage.setItem(REMEMBER_KEY, normalized)
       else localStorage.removeItem(REMEMBER_KEY)
-      startSession(found.id)
+      startSession(found.id, keepSignedIn)
       return found
     },
     [startSession],
   )
 
   const logout = useCallback(() => {
-    sessionStorage.removeItem(SESSION_KEY)
+    clearSession()
     setSessionId(null)
   }, [])
 
@@ -175,7 +212,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const wipeDevice = useCallback(async () => {
     db.close()
     await Dexie.delete(DB_NAME)
-    for (const key of [SESSION_KEY, PENDING_RECOVERY_KEY]) sessionStorage.removeItem(key)
+    clearSession()
+    sessionStorage.removeItem(PENDING_RECOVERY_KEY)
     localStorage.removeItem(REMEMBER_KEY)
     // 重新載入讓資料庫連線與所有畫面狀態歸零
     window.location.replace('/login')
