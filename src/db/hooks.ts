@@ -1,7 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
 import type { Patient, Visit } from './types'
-import { STATUS_META } from '../lib/format'
 
 export interface VisitRow {
   visit: Visit
@@ -26,6 +25,29 @@ export function recordsBefore(visits: Visit[], visit: Visit): Visit[] {
   return visits.filter((v) => v.id !== visit.id && isRecord(v) && byNewest(v, visit) > 0).sort(byNewest)
 }
 
+/** 這位患者除了這次以外的所有紀錄（新到舊），用來挑選對照對象 */
+export function otherRecords(visits: Visit[], visit: Visit): Visit[] {
+  return visits.filter((v) => v.id !== visit.id && isRecord(v)).sort(byNewest)
+}
+
+/**
+ * other 相對於 base 是「前 N 次」還是「後 N 次」。
+ * 以有舌相的紀錄計算，base 本身不一定要是已完成的紀錄。
+ */
+export function relativeLabel(visits: Visit[], base: Visit, other: Visit): string {
+  const older = byNewest(other, base) > 0
+  const between = visits.filter(
+    (v) =>
+      v.id !== base.id &&
+      v.id !== other.id &&
+      isRecord(v) &&
+      (older ? byNewest(v, base) > 0 && byNewest(v, other) < 0 : byNewest(v, base) < 0 && byNewest(v, other) > 0),
+  ).length
+  const n = between + 1
+  if (older) return n === 1 ? '前一次' : `前 ${n} 次`
+  return n === 1 ? '後一次' : `後 ${n} 次`
+}
+
 async function attachPatients(visits: Visit[]): Promise<VisitRow[]> {
   const ids = [...new Set(visits.map((v) => v.patientId))]
   const patients = await db.patients.bulkGet(ids)
@@ -34,21 +56,9 @@ async function attachPatients(visits: Visit[]): Promise<VisitRow[]> {
   return visits.filter((v) => map.has(v.patientId)).map((v) => ({ visit: v, patient: map.get(v.patientId)! }))
 }
 
-/** 某天的掛號名單：看診中 → 待看診 → 已完成，同狀態依序號 */
-export function useDayQueue(accountId: string, date: string): VisitRow[] | undefined {
-  return useLiveQuery(async () => {
-    const visits = await db.visits.where('[accountId+date]').equals([accountId, date]).toArray()
-    const rows = await attachPatients(visits)
-    return rows.sort(
-      (a, b) =>
-        STATUS_META[a.visit.status].order - STATUS_META[b.visit.status].order || a.visit.queueNo - b.visit.queueNo,
-    )
-  }, [accountId, date])
-}
-
 export interface PatientHistory {
   patient: Patient
-  /** 所有掛號（新到舊） */
+  /** 所有看診（新到舊），包含尚未儲存的草稿 */
   visits: Visit[]
   /** 有舌相的完成紀錄（新到舊） */
   records: Visit[]
@@ -81,9 +91,23 @@ export function useVisitDetail(visitId: string | undefined): VisitDetail | null 
   }, [visitId])
 }
 
+export interface VisitPhotoRef {
+  id: string
+  createdAt: number
+}
+
+/** 這次看診的所有舌相（依拍攝順序）。undefined = 載入中 */
+export function useVisitPhotos(visitId: string | undefined): VisitPhotoRef[] | undefined {
+  return useLiveQuery(async () => {
+    if (!visitId) return []
+    const photos = await db.photos.where('visitId').equals(visitId).toArray()
+    return photos.map((p) => ({ id: p.id, createdAt: p.createdAt })).sort((a, b) => a.createdAt - b.createdAt)
+  }, [visitId])
+}
+
 export interface PatientStats {
   patient: Patient
-  /** 最近一次掛號日期 */
+  /** 最近一次完成看診的日期 */
   lastVisit: string | null
   /** 完成的看診次數 */
   doneCount: number
@@ -97,9 +121,10 @@ export function usePatientsWithStats(accountId: string): PatientStats[] | undefi
     ])
     const stats = new Map<string, { last: string | null; done: number }>()
     for (const v of visits) {
+      if (v.status !== 'done') continue
       const s = stats.get(v.patientId) ?? { last: null, done: 0 }
       if (!s.last || v.date > s.last) s.last = v.date
-      if (v.status === 'done') s.done += 1
+      s.done += 1
       stats.set(v.patientId, s)
     }
     return patients.map((patient) => ({

@@ -1,5 +1,4 @@
-import type { Gender, Patient, VisitStatus } from '../db/types'
-import type { Tone } from '../components/ui'
+import type { Gender, Patient } from '../db/types'
 import { ageOn, todayKey } from './dates'
 
 export const genderLabel = (g: Gender) => (g === 'M' ? '男' : '女')
@@ -17,14 +16,6 @@ export function maskPhone(phone: string): string {
 }
 
 export const surname = (name: string) => Array.from(name.trim())[0] ?? '?'
-
-export const queueLabel = (n: number) => String(n).padStart(2, '0')
-
-export const STATUS_META: Record<VisitStatus, { label: string; tone: Tone; order: number }> = {
-  in_progress: { label: '看診中', tone: 'orange', order: 0 },
-  waiting: { label: '待看診', tone: 'blue', order: 1 },
-  done: { label: '已完成', tone: 'green', order: 2 },
-}
 
 export function timeOf(ms: number): string {
   const d = new Date(ms)

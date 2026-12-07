@@ -1,6 +1,11 @@
 export type Gender = 'M' | 'F'
 
-/** 待看診 → 看診中（已拍攝、尚未儲存）→ 已完成 */
+/**
+ * 看診狀態：
+ * - waiting：已建立、尚未拍攝（也包含舊版「掛號」留下、還沒看診的資料）
+ * - in_progress：已拍攝舌相，診斷尚未儲存（草稿）
+ * - done：已儲存的看診紀錄
+ */
 export type VisitStatus = 'waiting' | 'in_progress' | 'done'
 
 export interface Account {
@@ -21,7 +26,7 @@ export interface Account {
 export interface Patient {
   id: string
   accountId: string
-  /** 掛號 ID（6 碼，依帳號遞增；患者的固定編號） */
+  /** 病歷號（6 碼，依帳號遞增；患者的固定編號） */
   chartNo: string
   name: string
   gender: Gender
@@ -47,21 +52,21 @@ export interface Visit {
   id: string
   accountId: string
   patientId: string
-  /** 當日看診序號 */
-  queueNo: number
   /** YYYY-MM-DD（本地時間） */
   date: string
   /** HH:mm */
   time: string
-  /** 掛號備註（主訴、過敏史等） */
-  note: string
-  firstVisit: boolean
   status: VisitStatus
+  /** 代表舌相照片；這次看診的其他照片以 Photo.visitId 關聯 */
   photoId: string | null
   diagnosis: Diagnosis
   createdAt: number
   updatedAt: number
   completedAt: number | null
+  /** 以下為舊版「掛號」欄位，新資料不再寫入，只為了讀取舊資料與備份而保留 */
+  queueNo?: number
+  note?: string
+  firstVisit?: boolean
 }
 
 export interface Photo {

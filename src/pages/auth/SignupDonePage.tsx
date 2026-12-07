@@ -4,6 +4,7 @@ import { Icon } from '../../components/Icon'
 import { Button, Checkbox } from '../../components/ui'
 import { useToast } from '../../components/Toast'
 import { getPendingRecovery, useAuth } from '../../lib/auth'
+import { HOME_PATH } from '../../lib/paths'
 import { AuthScreen } from '../../layouts/AuthScreen'
 
 export function SignupDonePage() {
@@ -28,7 +29,7 @@ export function SignupDonePage() {
 
   function start() {
     startSession(pending!.accountId)
-    navigate('/today', { replace: true })
+    navigate(HOME_PATH, { replace: true })
   }
 
   return (

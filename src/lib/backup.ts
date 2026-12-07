@@ -115,7 +115,7 @@ function parseData(raw: unknown): BackupData {
   return { patients, visits, photos }
 }
 
-/** 合併匯入：相同 ID 的資料會被覆蓋，掛號 ID 撞號時自動改編 */
+/** 合併匯入：相同 ID 的資料會被覆蓋，病歷號撞號時自動改編 */
 export async function importBackup(account: Account, file: Blob): Promise<BackupCounts> {
   let files: Record<string, Uint8Array>
   try {

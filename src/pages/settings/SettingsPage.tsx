@@ -38,7 +38,7 @@ export function SettingsPage() {
     try {
       const { blob, filename, counts } = await exportBackup(account)
       downloadBlob(blob, filename)
-      toast(`已匯出備份：${counts.patients} 位患者、${counts.visits} 筆掛號`)
+      toast(`已匯出備份：${counts.patients} 位患者、${counts.visits} 筆看診紀錄`)
     } catch {
       toast('匯出失敗，請再試一次', 'error')
     } finally {

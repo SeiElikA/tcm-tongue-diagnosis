@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, Outlet, useNavigate, useParams } from 'react-router'
+import { Link, Outlet, useMatch, useNavigate, useParams } from 'react-router'
 import { Icon } from '../../components/Icon'
-import { NavBar, SearchField, SelectPill } from '../../components/ui'
+import { LinkButton, NavBar, SearchField, SelectPill } from '../../components/ui'
 import { usePatientsWithStats, type PatientStats } from '../../db/hooks'
 import { useIsTablet } from '../../hooks/common'
 import { useAccount } from '../../lib/auth'
@@ -16,16 +16,17 @@ type Sort = 'recent' | 'name' | 'chart'
 const SORTS: { value: Sort; label: string }[] = [
   { value: 'recent', label: '最近看診' },
   { value: 'name', label: '姓名' },
-  { value: 'chart', label: '掛號 ID' },
+  { value: 'chart', label: '病歷號' },
 ]
 
 const collator = new Intl.Collator('zh-Hant-TW')
 
-/** 患者病歷：手機是清單頁；平板左側清單＋右側病歷 */
+/** 患者病歷（首頁）：手機是清單頁；平板左側清單＋右側病歷。在這裡新增患者 */
 export function PatientsLayout() {
   const account = useAccount()
   const stats = usePatientsWithStats(account.id)
   const { patientId } = useParams()
+  const isNew = !!useMatch('/patients/new')
   const isTablet = useIsTablet()
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
@@ -52,10 +53,10 @@ export function PatientsLayout() {
 
   // 平板：沒有選取時自動選第一位
   useEffect(() => {
-    if (isTablet && !patientId && list && list.length > 0) navigate(`/patients/${list[0].patient.id}`, { replace: true })
-  }, [isTablet, patientId, list, navigate])
+    if (isTablet && !patientId && !isNew && list && list.length > 0) navigate(`/patients/${list[0].patient.id}`, { replace: true })
+  }, [isTablet, patientId, isNew, list, navigate])
 
-  const listOnly = !patientId
+  const listOnly = !patientId && !isNew
 
   return (
     <div className="flex h-full min-h-0">
@@ -65,13 +66,27 @@ export function PatientsLayout() {
           listOnly ? 'flex' : 'hidden',
         )}
       >
-        <NavBar className="md:hidden" title="患者病歷" left={<MenuButton />} />
+        <NavBar
+          className="md:hidden"
+          title="患者病歷"
+          left={<MenuButton />}
+          right={
+            <LinkButton to="/patients/new" size="sm" icon="plus20White" className="-mr-0.5 pl-2">
+              新增
+            </LinkButton>
+          }
+        />
         <div className="flex min-h-0 flex-1 flex-col gap-2.5 px-4 pb-3 pt-3.5 md:px-5 md:pb-6 md:pt-[22px]">
-          <div className="hidden flex-col gap-0.5 pb-1.5 md:flex">
-            <h1 className="type-step text-ink">患者病歷</h1>
-            <p className="type-caption text-ink-secondary">本機共 {stats?.length ?? 0} 位患者</p>
+          <div className="hidden items-center justify-between gap-2 pb-1.5 md:flex">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <h1 className="type-step text-ink">患者病歷</h1>
+              <p className="type-caption text-ink-secondary">本機共 {stats?.length ?? 0} 位患者</p>
+            </div>
+            <LinkButton to="/patients/new" size="sm" icon="plus20White" className="pl-2">
+              新增患者
+            </LinkButton>
           </div>
-          <SearchField value={query} onChange={setQuery} placeholder="搜尋姓名、掛號 ID 或電話" className="h-[42px] w-full shrink-0" />
+          <SearchField value={query} onChange={setQuery} placeholder="搜尋姓名、病歷號或電話" className="h-[42px] w-full shrink-0" />
 
           {/* 手機：數量＋排序膠囊；平板：排序文字 */}
           <div className="flex items-center justify-between md:hidden">
@@ -106,7 +121,10 @@ export function PatientsLayout() {
             {stats && stats.length === 0 && (
               <li className="flex flex-col items-center gap-1 py-12 text-center">
                 <p className="type-heading text-ink-secondary">本機尚無患者資料</p>
-                <p className="type-caption text-ink-muted">在今日掛號新增掛號後，患者會出現在這裡</p>
+                <p className="type-caption text-ink-muted">先新增患者，就可以開始拍攝舌相與紀錄看診</p>
+                <LinkButton to="/patients/new" icon="plus20White" className="mt-3">
+                  新增患者
+                </LinkButton>
               </li>
             )}
             {stats && stats.length > 0 && list?.length === 0 && (
@@ -159,5 +177,5 @@ function PatientRow({ row, selected }: { row: PatientStats; selected: boolean })
 export function PatientRoute() {
   const { patientId } = useParams()
   if (!patientId) return null
-  return <PatientDetail key={patientId} patientId={patientId} section="patients" />
+  return <PatientDetail key={patientId} patientId={patientId} />
 }

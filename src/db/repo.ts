@@ -4,7 +4,7 @@ import { uid } from '../lib/crypto'
 import { nowTime, todayKey } from '../lib/dates'
 import type { ProcessedImage } from '../lib/image'
 
-/** 掛號 ID：6 碼、依帳號遞增 */
+/** 病歷號：6 碼、依帳號遞增 */
 const CHART_START = 100001
 
 const chartSeqKey = (accountId: string) => `seq:chart:${accountId}`
@@ -32,12 +32,6 @@ export async function peekNextChartNo(accountId: string): Promise<string> {
   return String((await readSeq(chartSeqKey(accountId), CHART_START)) + 1)
 }
 
-export class DuplicateVisitError extends Error {
-  constructor(public visit: Visit) {
-    super('此患者在這一天已經掛號')
-  }
-}
-
 export interface PatientInput {
   name: string
   gender: Gender
@@ -45,43 +39,9 @@ export interface PatientInput {
   phone: string
 }
 
-export interface VisitInput {
-  date: string
-  time: string
-  note: string
-}
-
-async function hasCompletedVisit(patientId: string): Promise<boolean> {
-  return (await db.visits.where('patientId').equals(patientId).filter((v) => v.status === 'done').count()) > 0
-}
-
-async function addVisit(accountId: string, patientId: string, input: VisitInput, firstVisit: boolean): Promise<Visit> {
-  const now = Date.now()
-  const sameDay = await db.visits.where('[accountId+date]').equals([accountId, input.date]).toArray()
-  const queueNo = sameDay.reduce((max, v) => Math.max(max, v.queueNo), 0) + 1
-  const visit: Visit = {
-    id: uid(),
-    accountId,
-    patientId,
-    queueNo,
-    date: input.date,
-    time: input.time,
-    note: input.note.trim(),
-    firstVisit,
-    status: 'waiting',
-    photoId: null,
-    diagnosis: { ...EMPTY_DIAGNOSIS },
-    createdAt: now,
-    updatedAt: now,
-    completedAt: null,
-  }
-  await db.visits.add(visit)
-  return visit
-}
-
-/** 新患者：建立病歷並掛號 */
-export async function registerNewPatient(accountId: string, patient: PatientInput, visit: VisitInput) {
-  return db.transaction('rw', db.patients, db.visits, db.meta, async () => {
+/** 新增患者：建立病歷並配發病歷號 */
+export async function createPatient(accountId: string, patient: PatientInput): Promise<Patient> {
+  return db.transaction('rw', db.patients, db.meta, async () => {
     const now = Date.now()
     const record: Patient = {
       id: uid(),
@@ -95,37 +55,48 @@ export async function registerNewPatient(accountId: string, patient: PatientInpu
       updatedAt: now,
     }
     await db.patients.add(record)
-    const created = await addVisit(accountId, record.id, visit, true)
-    return { patient: record, visit: created }
+    return record
   })
 }
 
-/** 既有患者：同一天尚未完成的掛號不重複建立 */
-export async function registerExistingPatient(accountId: string, patientId: string, visit: VisitInput): Promise<Visit> {
-  return db.transaction('rw', db.patients, db.visits, db.meta, async () => {
-    const sameDay = await db.visits.where('[patientId+date]').equals([patientId, visit.date]).toArray()
-    const open = sameDay.find((v) => v.status !== 'done')
-    if (open) throw new DuplicateVisitError(open)
-    return addVisit(accountId, patientId, visit, !(await hasCompletedVisit(patientId)))
-  })
+export async function updatePatient(patientId: string, changes: Partial<PatientInput>): Promise<void> {
+  await db.patients.update(patientId, { ...changes, updatedAt: Date.now() })
 }
 
-/** 從患者病歷直接拍攝：沿用今天的掛號，沒有就自動補一筆 */
+/**
+ * 從患者病歷開始拍攝：一位患者一天一筆看診。
+ * 今天有還沒儲存的就接著用，否則沿用今天已完成的那筆（加拍／修改），都沒有才新增。
+ */
 export async function findOrCreateTodayVisit(accountId: string, patientId: string): Promise<Visit> {
-  return db.transaction('rw', db.visits, db.meta, async () => {
+  return db.transaction('rw', db.visits, async () => {
     const today = todayKey()
     const sameDay = await db.visits.where('[patientId+date]').equals([patientId, today]).toArray()
     const existing = sameDay.find((v) => v.status !== 'done') ?? sameDay[0]
     if (existing) return existing
-    return addVisit(accountId, patientId, { date: today, time: nowTime(), note: '' }, !(await hasCompletedVisit(patientId)))
+    const now = Date.now()
+    const visit: Visit = {
+      id: uid(),
+      accountId,
+      patientId,
+      date: today,
+      time: nowTime(),
+      status: 'waiting',
+      photoId: null,
+      diagnosis: { ...EMPTY_DIAGNOSIS },
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+    }
+    await db.visits.add(visit)
+    return visit
   })
 }
 
-/** 儲存（或替換）這次看診的舌相 */
-export async function saveVisitPhoto(visitId: string, processed: ProcessedImage): Promise<void> {
-  await db.transaction('rw', db.visits, db.photos, async () => {
+/** 這次看診加一張舌相；第一張自動成為代表照片 */
+export async function addVisitPhoto(visitId: string, processed: ProcessedImage): Promise<Photo> {
+  return db.transaction('rw', db.visits, db.photos, async () => {
     const visit = await db.visits.get(visitId)
-    if (!visit) throw new Error('找不到這筆掛號')
+    if (!visit) throw new Error('找不到這筆看診')
     const photo: Photo = {
       id: uid(),
       accountId: visit.accountId,
@@ -136,11 +107,45 @@ export async function saveVisitPhoto(visitId: string, processed: ProcessedImage)
     }
     await db.photos.add(photo)
     await db.visits.update(visitId, {
-      photoId: photo.id,
+      photoId: visit.photoId ?? photo.id,
       status: visit.status === 'done' ? 'done' : 'in_progress',
       updatedAt: Date.now(),
     })
-    if (visit.photoId) await db.photos.delete(visit.photoId)
+    return photo
+  })
+}
+
+/** 指定這次看診的代表舌相照片 */
+export async function setRepresentativePhoto(visitId: string, photoId: string): Promise<void> {
+  await db.transaction('rw', db.visits, db.photos, async () => {
+    const photo = await db.photos.get(photoId)
+    if (!photo || photo.visitId !== visitId) throw new Error('找不到這張照片')
+    await db.visits.update(visitId, { photoId, updatedAt: Date.now() })
+  })
+}
+
+export class LastPhotoError extends Error {
+  constructor() {
+    super('看診紀錄至少要保留一張舌相')
+  }
+}
+
+/** 刪除一張舌相；刪到代表照片時改由最新的一張遞補。已儲存的紀錄至少保留一張 */
+export async function deleteVisitPhoto(visitId: string, photoId: string): Promise<void> {
+  await db.transaction('rw', db.visits, db.photos, async () => {
+    const visit = await db.visits.get(visitId)
+    if (!visit) throw new Error('找不到這筆看診')
+    const photos = await db.photos.where('visitId').equals(visitId).toArray()
+    const remaining = photos.filter((p) => p.id !== photoId).sort((a, b) => b.createdAt - a.createdAt)
+    if (visit.status === 'done' && remaining.length === 0) throw new LastPhotoError()
+    await db.photos.delete(photoId)
+    if (visit.photoId === photoId || remaining.length === 0) {
+      await db.visits.update(visitId, {
+        photoId: remaining[0]?.id ?? null,
+        status: visit.status === 'done' ? 'done' : remaining.length ? 'in_progress' : 'waiting',
+        updatedAt: Date.now(),
+      })
+    }
   })
 }
 
@@ -161,8 +166,4 @@ export async function completeVisit(visitId: string, diagnosis: Diagnosis): Prom
     v.completedAt = v.completedAt ?? now
     v.updatedAt = now
   })
-}
-
-export async function updatePatient(patientId: string, changes: Partial<PatientInput>): Promise<void> {
-  await db.patients.update(patientId, { ...changes, updatedAt: Date.now() })
 }

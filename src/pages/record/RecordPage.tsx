@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { Icon } from '../../components/Icon'
-import { PhotoImage } from '../../components/Photo'
 import { ToastView } from '../../components/Toast'
 import { Button, NavBar, NavIconButton, Tag } from '../../components/ui'
-import { db } from '../../db/db'
-import { recordsBefore, useVisitDetail } from '../../db/hooks'
+import { VisitPhotos } from '../../components/VisitPhotos'
+import { otherRecords, useVisitDetail, useVisitPhotos } from '../../db/hooks'
 import { useIsTablet, useToday } from '../../hooks/common'
 import { formatDate } from '../../lib/dates'
 import { DIAGNOSIS_FIELDS } from '../../lib/diagnosis'
@@ -14,7 +12,7 @@ import { patientLabel, timeOf } from '../../lib/format'
 import { Breadcrumb, HeaderChip, SECTION_LABEL, TabletHeader } from '../../layouts/AppShell'
 import { patientPagePath, readRecordState, SECTION_ROOT } from './shared'
 
-/** 04 看診詳細紀錄（當天可編輯）／04b 舊紀錄（唯讀） */
+/** 04 看診詳細紀錄（當天可編輯）／04b 舊紀錄（唯讀，仍可瀏覽這次的所有舌相） */
 export function RecordPage() {
   const { visitId } = useParams()
   const detail = useVisitDetail(visitId)
@@ -26,10 +24,8 @@ export function RecordPage() {
   const section = state.section ?? 'records'
   const [showSaved, setShowSaved] = useState(!!state.saved)
 
-  const photo = useLiveQuery(
-    () => (detail?.visit.photoId ? db.photos.get(detail.visit.photoId) : undefined),
-    [detail?.visit.photoId],
-  )
+  const [shown, setShown] = useState<{ id: string; createdAt: number } | null>(null)
+  const photoCount = useVisitPhotos(visitId)?.length ?? 0
 
   // 手機的儲存成功提示 3 秒後自動消失；同時清掉 state，重新整理不會再出現
   useEffect(() => {
@@ -49,15 +45,17 @@ export function RecordPage() {
 
   const { visit, patient, visits } = detail
   const editable = visit.date === today
-  const previous = recordsBefore(visits, visit)
-  const todayVisit = visits.find((v) => v.date === today)
-  const patientPath = patientPagePath(section, patient.id, todayVisit)
+  const others = otherRecords(visits, visit)
+  const patientPath = patientPagePath(patient.id)
   const recordState = { section, from: state.from }
 
   const goBack = () => (location.key !== 'default' ? navigate(-1) : navigate(patientPath, { replace: true }))
   const backToPatient = () => (state.from === patientPath ? navigate(-1) : navigate(patientPath))
   const compare = () => navigate(`/records/${visit.id}/compare`, { state: recordState })
   const edit = () => navigate(`/visits/${visit.id}/diagnosis`, { state: { section, edit: true } })
+  /** 當天的紀錄可以再加拍；拍完回到表單 */
+  const addPhotos = () => navigate(`/visits/${visit.id}/capture`, { state: { section, edit: true } })
+  const photoNote = photoCount > 1 ? `共 ${photoCount} 張 ・ 點縮圖瀏覽${editable ? '，可設為代表' : ''}` : null
 
   if (isTablet) {
     return (
@@ -83,8 +81,8 @@ export function RecordPage() {
           }
           actions={
             <>
-              <Button variant="outline" icon="compare20Blue" onClick={compare} disabled={previous.length === 0}>
-                對照前一次
+              <Button variant="outline" icon="compare20Blue" onClick={compare} disabled={others.length === 0}>
+                舌相對照
               </Button>
               {editable && (
                 <Button icon="edit20White" onClick={edit}>
@@ -109,15 +107,20 @@ export function RecordPage() {
           <div className="flex shrink-0 flex-col gap-2.5 rounded-2xl border border-line bg-card p-3.5 lg:w-[380px]">
             <div className="flex items-center justify-between">
               <p className="type-heading text-ink">{editable ? '本次舌相' : '舌相'}</p>
-              {photo && <p className="type-caption text-ink-muted">{timeOf(photo.createdAt)} 拍攝</p>}
+              {shown && <p className="type-caption text-ink-muted">{timeOf(shown.createdAt)} 拍攝</p>}
             </div>
-            <span className="relative block h-[300px] w-full overflow-hidden rounded-xl lg:h-auto lg:min-h-[260px] lg:flex-1">
-              <PhotoImage photoId={visit.photoId} full className="rounded-xl" />
-            </span>
+            <VisitPhotos
+              visit={visit}
+              editable={editable}
+              onAdd={editable ? addPhotos : undefined}
+              onShownChange={setShown}
+              mainClassName="h-[300px]"
+            />
+            {photoNote && <p className="type-micro text-ink-muted">{photoNote}</p>}
             <p className="flex items-center gap-2">
               <Icon name="user16Blue" />
               <span className="type-caption text-ink-secondary">
-                {patientLabel(patient, visit.date)}・ 掛號 ID {patient.chartNo}
+                {patientLabel(patient, visit.date)}・ 病歷號 {patient.chartNo}
               </span>
             </p>
           </div>
@@ -144,7 +147,7 @@ export function RecordPage() {
         title="看診詳細紀錄"
         left={<NavIconButton icon="chevronLeft24" label="返回" onClick={goBack} />}
         right={
-          <Button variant="orange" size="sm" icon="compare18White" onClick={compare} disabled={previous.length === 0} className="-mr-0.5">
+          <Button variant="orange" size="sm" icon="compare18White" onClick={compare} disabled={others.length === 0} className="-mr-0.5">
             對照
           </Button>
         }
@@ -162,9 +165,16 @@ export function RecordPage() {
             </Tag>
           )}
         </div>
-        <span className="relative block h-[196px] w-full shrink-0 overflow-hidden rounded-xl">
-          <PhotoImage photoId={visit.photoId} full className="rounded-xl" />
-        </span>
+        <div className="flex w-full shrink-0 flex-col gap-1.5">
+          <VisitPhotos
+            visit={visit}
+            editable={editable}
+            onAdd={editable ? addPhotos : undefined}
+            onShownChange={setShown}
+            mainClassName="h-[196px]"
+          />
+          {photoNote && <p className="type-micro text-ink-muted">{photoNote}</p>}
+        </div>
         <div className="flex w-full flex-col rounded-[14px] border border-line bg-card p-3">
           {DIAGNOSIS_FIELDS.map((f, i) => (
             <div
